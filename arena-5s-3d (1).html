@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>حلبة الخمس ثواني - 3D</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; margin: 0; padding: 0; }
+  body { overflow: hidden; background: #0b0e14; font-family: system-ui, -apple-system, sans-serif; color: #fff; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  #top-bar {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    background: rgba(10, 15, 25, 0.78); backdrop-filter: blur(8px);
+    padding: 10px 24px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.15);
+    min-width: 240px; text-align: center;
+  }
+  #event-title { font-size: 18px; font-weight: 800; color: #38bdf8; }
+  #timer-box { font-size: 26px; font-weight: 900; color: #facc15; letter-spacing: 1px; }
+  #status-line { font-size: 12px; color: #94a3b8; }
+
+  #crosshair {
+    position: absolute; top: 50%; left: 50%; width: 10px; height: 10px;
+    transform: translate(-50%, -50%); border: 2px solid rgba(255,255,255,0.7);
+    border-radius: 50%;
+  }
+
+  #fx-overlay {
+    position: fixed; inset: 0; pointer-events: none; z-index: 5;
+    transition: box-shadow 0.3s ease;
+  }
+
+  #admin-trigger {
+    position: absolute; top: 14px; right: 14px; pointer-events: auto;
+    background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; padding: 8px 12px; border-radius: 10px; font-size: 13px; cursor: pointer;
+  }
+
+  #net-badge {
+    position: absolute; top: 14px; left: 14px;
+    background: rgba(15, 23, 42, 0.8); padding: 6px 12px; border-radius: 10px;
+    font-size: 12px; border: 1px solid rgba(255,255,255,0.12);
+  }
+
+  #controls-mobile { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+  #joy-zone {
+    position: absolute; bottom: 26px; left: 26px; width: 130px; height: 130px;
+    border-radius: 50%; background: rgba(255,255,255,0.08);
+    border: 2px solid rgba(255,255,255,0.2); pointer-events: auto; touch-action: none;
+  }
+  #joy-stick {
+    position: absolute; top: 50%; left: 50%; width: 52px; height: 52px;
+    transform: translate(-50%, -50%); border-radius: 50%;
+    background: rgba(56, 189, 248, 0.85); box-shadow: 0 0 14px rgba(56,189,248,0.6);
+  }
+  #action-btns {
+    position: absolute; bottom: 28px; right: 26px; display: flex; gap: 14px; pointer-events: auto;
+  }
+  .act-btn {
+    width: 68px; height: 68px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.3);
+    background: rgba(15, 23, 42, 0.8); color: #fff; font-weight: 800; font-size: 14px;
+    display: flex; align-items: center; justify-content: center; touch-action: none;
+  }
+  .act-btn:active { transform: scale(0.92); background: rgba(56, 189, 248, 0.5); }
+
+  .modal {
+    position: fixed; inset: 0; background: rgba(5, 8, 15, 0.88); z-index: 30;
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .card {
+    background: #111827; border: 1px solid rgba(255,255,255,0.15); border-radius: 18px;
+    padding: 22px; width: 100%; max-width: 440px; max-height: 90vh; overflow-y: auto;
+  }
+  .card h2 { margin-bottom: 12px; color: #38bdf8; font-size: 20px; }
+  .input {
+    width: 100%; padding: 11px 14px; border-radius: 10px; border: 1px solid #334155;
+    background: #0f172a; color: #fff; font-size: 15px; margin-bottom: 12px;
+  }
+  .btn {
+    width: 100%; padding: 12px; border-radius: 10px; border: none;
+    background: #0284c7; color: #fff; font-weight: 800; font-size: 15px; cursor: pointer;
+    margin-bottom: 8px;
+  }
+  .btn-danger { background: #dc2626; }
+  .btn-warn { background: #d97706; }
+  .btn-ok { background: #059669; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .hidden { display: none !important; }
+  #toast {
+    position: fixed; top: 96px; left: 50%; transform: translateX(-50%);
+    background: rgba(234, 179, 8, 0.95); color: #000; font-weight: 800;
+    padding: 8px 18px; border-radius: 99px; font-size: 13px; z-index: 25;
+  }
+</style>
+</head>
+<body>
+
+<div id="fx-overlay"></div>
+<div id="toast" class="hidden"></div>
+
+<div id="hud">
+  <div id="net-badge">🟢 متصل | لاعبين: <span id="player-count">1</span></div>
+  <button id="admin-trigger">⚙️ لوحة التحكم</button>
+  <div id="top-bar">
+    <div id="event-title">الوضع العادي</div>
+    <div id="timer-box">5.0</div>
+    <div id="status-line">الجولة 1 • الصمود المستمر</div>
+  </div>
+  <div id="crosshair"></div>
+</div>
+
+<div id="controls-mobile">
+  <div id="joy-zone"><div id="joy-stick"></div></div>
+  <div id="action-btns">
+    <button class="act-btn" id="btn-dash">اندفاع</button>
+    <button class="act-btn" id="btn-jump">قفز</button>
+  </div>
+</div>
+
+<!-- شاشة البداية -->
+<div id="start-modal" class="modal">
+  <div class="card">
+    <h2>حلبة الخمس ثواني (3D)</h2>
+    <p style="font-size:13px;color:#94a3b8;margin-bottom:14px;">كل 5 ثواني يتغير نظام الساحة فجأة. اصمد ولا تطيح!</p>
+    <input id="player-name" class="input" placeholder="اكتب اسمك..." maxlength="14" value="لاعب">
+    <input id="room-code" class="input" placeholder="رمز الغرفة (مثلاً: 555)" value="arena5">
+    <button id="btn-play" class="btn">دخول الحلبة الآن</button>
+    <p style="font-size:11px;color:#64748b;margin-top:8px;">الكمبيوتر: WASD للحركة • Space قفز • Shift اندفاع • اضغط الشاشة للماوس</p>
+  </div>
+</div>
+
+<!-- شاشة الأدمن -->
+<div id="admin-modal" class="modal hidden">
+  <div class="card">
+    <h2>لوحة تحكم الأدمن (Admin Panel)</h2>
+    <div id="admin-login-box">
+      <input id="admin-pass" type="password" class="input" placeholder="أدخل الرمز السري (الافتراضي: 1234)">
+      <button id="btn-admin-login" class="btn">فتح الصلاحيات</button>
+      <button id="btn-admin-close1" class="btn btn-danger">إغلاق</button>
+    </div>
+
+    <div id="admin-panel-box" class="hidden">
+      <p style="font-size:12px;color:#38bdf8;margin-bottom:8px;">تغيير الحدث الفوري للجميع:</p>
+      <div class="grid-2">
+        <button class="btn" onclick="adminForceEvent('fragile')">🧱 أرضيات هشة</button>
+        <button class="btn" onclick="adminForceEvent('moon')">🌙 جاذبية القمر</button>
+        <button class="btn" onclick="adminForceEvent('speed')">⚡ سرعة جنونية</button>
+        <button class="btn" onclick="adminForceEvent('ice')">❄️ أرض زلقة</button>
+        <button class="btn" onclick="adminForceEvent('shock')">💥 موجة صدمة</button>
+        <button class="btn" onclick="adminForceEvent('normal')">🔄 وضع عادي</button>
+      </div>
+
+      <p style="font-size:12px;color:#facc15;margin:10px 0 8px;">إجراءات الساحة والخصوم:</p>
+      <div class="grid-2">
+        <button class="btn btn-warn" onclick="adminDropTiles()">🕳️ إسقاط بلاطات</button>
+        <button class="btn btn-warn" onclick="adminSlowOthers()">🐌 تجميد/إبطاء الكل</button>
+        <button class="btn btn-warn" onclick="adminKickBots()">🤖 طرد البوتات</button>
+        <button class="btn btn-ok" onclick="adminAddBot()">➕ إضافة بوت</button>
+      </div>
+
+      <p style="font-size:12px;color:#4ade80;margin:10px 0 8px;">صلاحياتك الخاصة (تشتغل لك فقط):</p>
+      <div class="grid-2">
+        <button class="btn btn-ok" id="btn-god" onclick="toggleGodMode()">🛡️ منع السقوط: إيقاف</button>
+        <button class="btn btn-ok" id="btn-fly" onclick="toggleFlyMode()">🪽 الطيران: إيقاف</button>
+        <button class="btn btn-ok" id="btn-super" onclick="toggleSuperStats()">🚀 سرعة وقفز خارق: إيقاف</button>
+        <button class="btn btn-danger" onclick="adminRestartRound()">🔁 إعادة الجولة</button>
+      </div>
+      <button id="btn-admin-close2" class="btn" style="background:#334155;margin-top:8px;">رجوع للعبة</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const WS_URL = "wss://boild-1.onrender.com";
+const ADMIN_CODE = "1234";
+
+const EVENTS = {
+  normal:  { name: "الوضع العادي", fx: "none", color: "#38bdf8" },
+  fragile: { name: "🧱 أرضيات هشة!", fx: "inset 0 0 40px rgba(239,68,68,0.45)", color: "#f87171" },
+  moon:    { name: "🌙 جاذبية القمر!", fx: "inset 0 0 40px rgba(168,85,247,0.45)", color: "#c084fc" },
+  speed:   { name: "⚡ سرعة جنونية!", fx: "inset 0 0 45px rgba(250,204,21,0.5)", color: "#facc15" },
+  ice:     { name: "❄️ أرض زلقة!", fx: "inset 0 0 45px rgba(56,189,248,0.55)", color: "#7dd3fc" },
+  shock:   { name: "💥 موجة صدمة!", fx: "inset 0 0 50px rgba(249,115,22,0.55)", color: "#fb923c" }
+};
+
+let scene, camera, renderer, ws;
+let myId = "p_" + Math.random().toString(36).slice(2, 8);
+let myName = "لاعب", roomCode = "arena5";
+let isHost = true, roundNum = 1;
+let currentEvent = "normal", eventTimer = 5.0;
+let tiles = [], remotePlayers = {}, bots = [];
+let shockWaveMesh = null, shockRadius = 0;
+
+// حالة اللاعب
+const player = {
+  pos: new THREE.Vector3(0, 3, 0),
+  vel: new THREE.Vector3(0, 0, 0),
+  yaw: 0, pitch: 0,
+  onGround: false, alive: true,
+  dashCd: 0, slowDebuff: 0,
+  godMode: false, flyMode: false, superStats: false
+};
+
+// مدخلات التحكم
+const keys = {};
+let joyVec = { x: 0, y: 0 };
+let lookTouchId = null, lastTouchX = 0, lastTouchY = 0;
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.add("hidden"), 2400);
+}
+
+function initThree() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b1120);
+  scene.fog = new THREE.FogExp2(0x0b1120, 0.022);
+
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 200);
+  camera.rotation.order = "YXZ";
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  document.body.appendChild(renderer.domElement);
+
+  const hemi = new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 1.1);
+  scene.add(hemi);
+  const dir = new THREE.DirectionalLight(0xffffff, 0.9);
+  dir.position.set(15, 30, 15);
+  scene.add(dir);
+
+  // يدين المنظور الأول
+  const handGeo = new THREE.BoxGeometry(0.14, 0.14, 0.45);
+  const handMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d });
+  const leftHand = new THREE.Mesh(handGeo, handMat);
+  leftHand.position.set(-0.32, -0.28, -0.45);
+  const rightHand = new THREE.Mesh(handGeo, handMat);
+  rightHand.position.set(0.32, -0.28, -0.45);
+  camera.add(leftHand, rightHand);
+  player.hands = [leftHand, rightHand];
+  scene.add(camera);
+
+  // حلقة موجة الصدمة
+  const ringGeo = new THREE.RingGeometry(0.8, 1.2, 32);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide });
+  shockWaveMesh = new THREE.Mesh(ringGeo, ringMat);
+  shockWaveMesh.rotation.x = -Math.PI / 2;
+  shockWaveMesh.position.y = 0.25;
+  shockWaveMesh.visible = false;
+  scene.add(shockWaveMesh);
+
+  buildArena();
+  spawnBots(4);
+}
+
+function buildArena() {
+  tiles.forEach(t => scene.remove(t.mesh));
+  tiles = [];
+  const grid = 9, size = 2.6;
+  const offset = ((grid - 1) * size) / 2;
+
+  for (let x = 0; x < grid; x++) {
+    for (let z = 0; z < grid; z++) {
+      const geo = new THREE.BoxGeometry(size - 0.12, 0.5, size - 0.12);
+      const isAlt = (x + z) % 2 === 0;
+      const mat = new THREE.MeshStandardMaterial({
+        color: isAlt ? 0x1e293b : 0x334155,
+        roughness: 0.4
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x * size - offset, 0, z * size - offset);
+      scene.add(mesh);
+      tiles.push({
+        mesh,
+        baseColor: isAlt ? 0x1e293b : 0x334155,
+        x: mesh.position.x,
+        z: mesh.position.z,
+        half: size / 2,
+        state: "solid", // solid, shaking, fallen
+        timer: 0
+      });
+    }
+  }
+}
+
+function createHumanMesh(colorHex) {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d });
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.9, 0.35), bodyMat);
+  torso.position.y = 1.05;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), skinMat);
+  head.position.y = 1.75;
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.65, 0.25), bodyMat);
+  legL.position.set(-0.18, 0.32, 0);
+  const legR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.65, 0.25), bodyMat);
+  legR.position.set(0.18, 0.32, 0);
+
+  group.add(torso, head, legL, legR);
+  return group;
+}
+
+function spawnBots(count) {
+  for (let i = 0; i < count; i++) {
+    const colors = [0xef4444, 0x22c55e, 0xeab308, 0xa855f7, 0xec4899];
+    const mesh = createHumanMesh(colors[bots.length % colors.length]);
+    const bx = (Math.random() - 0.5) * 14;
+    const bz = (Math.random() - 0.5) * 14;
+    mesh.position.set(bx, 0.25, bz);
+    scene.add(mesh);
+    bots.push({
+      mesh,
+      vel: new THREE.Vector3(),
+      dirAngle: Math.random() * Math.PI * 2,
+      changeTimer: 1 + Math.random() * 2,
+      alive: true
+    });
+  }
+}
+
+function applyEvent(evKey) {
+  currentEvent = evKey;
+  const info = EVENTS[evKey] || EVENTS.normal;
+  const titleEl = document.getElementById("event-title");
+  titleEl.textContent = info.name;
+  titleEl.style.color = info.color;
+  document.getElementById("fx-overlay").style.boxShadow = info.fx;
+
+  if (evKey === "shock") {
+    shockRadius = 0.5;
+    shockWaveMesh.visible = true;
+  } else {
+    shockWaveMesh.visible = false;
+  }
+}
+
+function triggerRandomEvent() {
+  const keysList = Object.keys(EVENTS);
+  const next = keysList[Math.floor(Math.random() * keysList.length)];
+  applyEvent(next);
+  eventTimer = 5.0;
+  sendWS({ type: "event", event: next, timer: 5.0, round: roundNum });
+}
+
+function resetPlayer() {
+  player.pos.set((Math.random() - 0.5) * 8, 3, (Math.random() - 0.5) * 8);
+  player.vel.set(0, 0, 0);
+  player.alive = true;
+}
+
+function restartRound() {
+  roundNum++;
+  document.getElementById("status-line").textContent = "الجولة " + roundNum + " • الصمود المستمر";
+  buildArena();
+  resetPlayer();
+  bots.forEach(b => {
+    b.alive = true;
+    b.mesh.visible = true;
+    b.mesh.position.set((Math.random() - 0.5) * 14, 0.25, (Math.random() - 0.5) * 14);
+    b.vel.set(0, 0, 0);
+  });
+  applyEvent("normal");
+  eventTimer = 5.0;
+}
+
+// WebSocket
+function connectWS() {
+  try {
+    ws = new WebSocket(WS_URL);
+    ws.onopen = () => {
+      document.getElementById("net-badge").innerHTML = '🟢 متصل أونلاين | لاعبين: <span id="player-count">1</span>';
+      sendWS({ type: "join", id: myId, name: myName });
+    };
+    ws.onmessage = (e) => {
+      let data;
+      try { data = JSON.parse(e.data); } catch { return; }
+      if (!data || data.game !== "arena5s" || data.room !== roomCode || data.id === myId) return;
+
+      if (data.type === "join") {
+        isHost = false;
+        sendWS({ type: "state", id: myId, name: myName, x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, alive: player.alive });
+      }
+      if (data.type === "state") {
+        if (!remotePlayers[data.id]) {
+          const mesh = createHumanMesh(0x38bdf8);
+          scene.add(mesh);
+          remotePlayers[data.id] = { mesh, lastSeen: Date.now() };
+        }
+        const rp = remotePlayers[data.id];
+        rp.lastSeen = Date.now();
+        rp.mesh.visible = data.alive;
+        rp.mesh.position.set(data.x, data.y - 1.6, data.z);
+        rp.mesh.rotation.y = data.yaw;
+      }
+      if (data.type === "event") {
+        applyEvent(data.event);
+        eventTimer = data.timer || 5.0;
+      }
+      if (data.type === "admin_action") {
+        if (data.action === "drop_tiles") dropRandomTiles(10);
+        if (data.action === "slow_others") {
+          player.slowDebuff = 4.0;
+          showToast("⚠️ الأدمن بطّأ حركة الجميع!");
+        }
+        if (data.action === "restart") {
+          restartRound();
+          showToast("🔁 الأدمن أعاد الجولة!");
+        }
+      }
+    };
+    ws.onclose = () => {
+      document.getElementById("net-badge").innerHTML = '🟡 وضع فردي/بوتات | لاعبين: <span id="player-count">1</span>';
+    };
+  } catch (err) {}
+}
+
+function sendWS(payload) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ ...payload, game: "arena5s", room: roomCode }));
+  }
+}
+
+function dropRandomTiles(count) {
+  const solids = tiles.filter(t => t.state === "solid");
+  for (let i = 0; i < count && solids.length > 0; i++) {
+    const idx = Math.floor(Math.random() * solids.length);
+    const t = solids.splice(idx, 1)[0];
+    t.state = "shaking";
+    t.timer = 0.9;
+    t.mesh.material.color.setHex(0xef4444);
+  }
+}
+
+// صلاحيات الأدمن
+function adminForceEvent(ev) {
+  applyEvent(ev);
+  eventTimer = 5.0;
+  sendWS({ type: "event", event: ev, timer: 5.0 });
+  showToast("تم تفعيل الحدث للجميع!");
+}
+function adminDropTiles() {
+  dropRandomTiles(12);
+  sendWS({ type: "admin_action", action: "drop_tiles" });
+  showToast("تم إسقاط بلاطات عشوائية!");
+}
+function adminSlowOthers() {
+  sendWS({ type: "admin_action", action: "slow_others" });
+  showToast("تم إبطاء الخصوم!");
+}
+function adminKickBots() {
+  bots.forEach(b => scene.remove(b.mesh));
+  bots = [];
+  showToast("تمت إزالة البوتات");
+}
+function adminAddBot() {
+  spawnBots(1);
+  showToast("تمت إضافة بوت");
+}
+function adminRestartRound() {
+  restartRound();
+  sendWS({ type: "admin_action", action: "restart" });
+  showToast("تمت إعادة الجولة للجميع");
+}
+function toggleGodMode() {
+  player.godMode = !player.godMode;
+  document.getElementById("btn-god").textContent = "🛡️ منع السقوط: " + (player.godMode ? "مفعل" : "إيقاف");
+}
+function toggleFlyMode() {
+  player.flyMode = !player.flyMode;
+  document.getElementById("btn-fly").textContent = "🪽 الطيران: " + (player.flyMode ? "مفعل" : "إيقاف");
+}
+function toggleSuperStats() {
+  player.superStats = !player.superStats;
+  document.getElementById("btn-super").textContent = "🚀 سرعة وقفز خارق: " + (player.superStats ? "مفعل" : "إيقاف");
+}
+
+// التحكم
+function setupControls() {
+  window.addEventListener("keydown", e => {
+    keys[e.code] = true;
+    if (e.code === "Space") doJump();
+    if (e.code === "ShiftLeft" || e.code === "ShiftRight") doDash();
+  });
+  window.addEventListener("keyup", e => keys[e.code] = false);
+
+  renderer.domElement.addEventListener("click", () => {
+    if (renderer.domElement.requestPointerLock) renderer.domElement.requestPointerLock();
+  });
+  window.addEventListener("mousemove", e => {
+    if (document.pointerLockElement === renderer.domElement) {
+      player.yaw -= e.movementX * 0.0024;
+      player.pitch = Math.max(-1.4, Math.min(1.4, player.pitch - e.movementY * 0.0024));
+    }
+  });
+
+  // لمس عصا التحكم
+  const joyZone = document.getElementById("joy-zone");
+  const joyStick = document.getElementById("joy-stick");
+  joyZone.addEventListener("touchmove", e => {
+    e.preventDefault();
+    const touch = e.targetTouches[0];
+    const rect = joyZone.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = touch.clientX - cx;
+    let dy = touch.clientY - cy;
+    const maxR = 45;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+    joyStick.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    joyVec.x = dx / maxR;
+    joyVec.y = dy / maxR;
+  }, { passive: false });
+
+  joyZone.addEventListener("touchend", () => {
+    joyStick.style.transform = "translate(-50%, -50%)";
+    joyVec.x = 0; joyVec.y = 0;
+  });
+
+  // سحب الكاميرا باللمس
+  renderer.domElement.addEventListener("touchstart", e => {
+    for (const t of e.changedTouches) {
+      if (lookTouchId === null && t.clientX > window.innerWidth * 0.35) {
+        lookTouchId = t.identifier;
+        lastTouchX = t.clientX;
+        lastTouchY = t.clientY;
+      }
+    }
+  }, { passive: true });
+
+  renderer.domElement.addEventListener("touchmove", e => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === lookTouchId) {
+        const dx = t.clientX - lastTouchX;
+        const dy = t.clientY - lastTouchY;
+        lastTouchX = t.clientX;
+        lastTouchY = t.clientY;
+        player.yaw -= dx * 0.0055;
+        player.pitch = Math.max(-1.4, Math.min(1.4, player.pitch - dy * 0.0055));
+      }
+    }
+  }, { passive: true });
+
+  renderer.domElement.addEventListener("touchend", e => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === lookTouchId) lookTouchId = null;
+    }
+  });
+
+  document.getElementById("btn-jump").addEventListener("touchstart", e => { e.preventDefault(); doJump(); });
+  document.getElementById("btn-dash").addEventListener("touchstart", e => { e.preventDefault(); doDash(); });
+}
+
+function doJump() {
+  if (player.flyMode) { player.vel.y = 8; return; }
+  if (player.onGround) {
+    let jumpPow = currentEvent === "moon" ? 13.5 : 8.5;
+    if (player.superStats) jumpPow *= 1.45;
+    player.vel.y = jumpPow;
+    player.onGround = false;
+  }
+}
+
+function doDash() {
+  if (player.dashCd > 0) return;
+  player.dashCd = 2.5;
+  const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  player.vel.addScaledVector(forward, 18);
+}
+
+// حلقة التحديث الرئيسية
+let lastTime = performance.now(), netSyncTimer = 0;
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  // مؤقت الخمس ثواني
+  eventTimer -= dt;
+  if (eventTimer <= 0) {
+    if (isHost) triggerRandomEvent();
+    else eventTimer = 5.0;
+  }
+  document.getElementById("timer-box").textContent = Math.max(0, eventTimer).toFixed(1);
+
+  // تحديث البلاطات
+  for (const t of tiles) {
+    if (t.state === "shaking") {
+      t.timer -= dt;
+      t.mesh.position.y = (Math.random() - 0.5) * 0.12;
+      if (t.timer <= 0) t.state = "fallen";
+    } else if (t.state === "fallen") {
+      t.mesh.position.y -= 14 * dt;
+    }
+  }
+
+  // موجة الصدمة
+  if (currentEvent === "shock" && shockWaveMesh.visible) {
+    shockRadius += 7.5 * dt;
+    if (shockRadius > 16) shockRadius = 0.5;
+    shockWaveMesh.scale.set(shockRadius, shockRadius, 1);
+    const distFromCenter = Math.hypot(player.pos.x, player.pos.z);
+    if (Math.abs(distFromCenter - shockRadius) < 0.7 && player.pos.y < 2.3 && !player.godMode) {
+      const push = new THREE.Vector3(player.pos.x, 0, player.pos.z).normalize();
+      player.vel.addScaledVector(push, 16 * dt * 10);
+      player.vel.y = 5;
+    }
+  }
+
+  // حركة اللاعب
+  if (player.dashCd > 0) player.dashCd -= dt;
+  if (player.slowDebuff > 0) player.slowDebuff -= dt;
+
+  let moveF = 0, moveR = 0;
+  if (keys["KeyW"] || keys["ArrowUp"]) moveF += 1;
+  if (keys["KeyS"] || keys["ArrowDown"]) moveF -= 1;
+  if (keys["KeyD"] || keys["ArrowRight"]) moveR += 1;
+  if (keys["KeyA"] || keys["ArrowLeft"]) moveR -= 1;
+  if (Math.abs(joyVec.y) > 0.05) moveF -= joyVec.y;
+  if (Math.abs(joyVec.x) > 0.05) moveR += joyVec.x;
+
+  let speed = currentEvent === "speed" ? 13 : 7.5;
+  if (player.superStats) speed *= 1.6;
+  if (player.slowDebuff > 0) speed *= 0.4;
+
+  const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+  const wishDir = new THREE.Vector3()
+    .addScaledVector(forward, moveF)
+    .addScaledVector(right, moveR);
+  if (wishDir.lengthSq() > 1) wishDir.normalize();
+
+  const friction = currentEvent === "ice" ? 1.8 : 10.0;
+  player.vel.x += (wishDir.x * speed - player.vel.x) * Math.min(1, friction * dt);
+  player.vel.z += (wishDir.z * speed - player.vel.z) * Math.min(1, friction * dt);
+
+  if (player.flyMode) {
+    player.vel.y *= 0.9;
+    if (keys["ShiftLeft"]) player.vel.y = -7;
+  } else {
+    const grav = currentEvent === "moon" ? 11 : 24;
+    player.vel.y -= grav * dt;
+  }
+
+  player.pos.addScaledVector(player.vel, dt);
+
+  // تصادم مع البلاطات
+  player.onGround = false;
+  if (player.pos.y <= 1.85 && player.pos.y >= 1.2 && player.vel.y <= 0) {
+    for (const t of tiles) {
+      if (t.state !== "fallen" &&
+          Math.abs(player.pos.x - t.x) <= t.half &&
+          Math.abs(player.pos.z - t.z) <= t.half) {
+        player.pos.y = 1.85;
+        player.vel.y = 0;
+        player.onGround = true;
+        if (currentEvent === "fragile" && t.state === "solid") {
+          t.state = "shaking";
+          t.timer = 0.85;
+          t.mesh.material.color.setHex(0xf97316);
+        }
+        break;
+      }
+    }
+  }
+
+  // السقوط خارج الحلبة
+  if (player.pos.y < -8) {
+    if (player.godMode) {
+      player.pos.set(0, 5, 0);
+      player.vel.set(0, 0, 0);
+      showToast("🛡️ منع السقوط أنقذك!");
+    } else {
+      showToast("💀 طحت! جاري إعادتك للجولة...");
+      resetPlayer();
+    }
+  }
+
+  // تحديث الكاميرا واليدين
+  camera.position.copy(player.pos);
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+  const bob = Math.hypot(player.vel.x, player.vel.z) * 0.004 * Math.sin(now * 0.012);
+  player.hands[0].position.y = -0.28 + bob;
+  player.hands[1].position.y = -0.28 - bob;
+
+  // تحديث البوتات
+  for (const b of bots) {
+    if (!b.alive) continue;
+    b.changeTimer -= dt;
+    if (b.changeTimer <= 0 || Math.hypot(b.mesh.position.x, b.mesh.position.z) > 9.5) {
+      b.dirAngle = Math.atan2(-b.mesh.position.x, -b.mesh.position.z) + (Math.random() - 0.5) * 1.4;
+      b.changeTimer = 1 + Math.random() * 1.8;
+    }
+    const bSpeed = currentEvent === "speed" ? 7 : 4.2;
+    b.mesh.position.x += Math.sin(b.dirAngle) * bSpeed * dt;
+    b.mesh.position.z += Math.cos(b.dirAngle) * bSpeed * dt;
+    b.mesh.rotation.y = b.dirAngle;
+
+    let supported = false;
+    for (const t of tiles) {
+      if (t.state !== "fallen" &&
+          Math.abs(b.mesh.position.x - t.x) <= t.half &&
+          Math.abs(b.mesh.position.z - t.z) <= t.half) {
+        supported = true;
+        break;
+      }
+    }
+    if (!supported) b.mesh.position.y -= 12 * dt;
+    if (b.mesh.position.y < -8) {
+      b.mesh.position.set((Math.random() - 0.5) * 10, 0.25, (Math.random() - 0.5) * 10);
+    }
+  }
+
+  // تنظيف اللاعبين المنفصلين وتحديث العداد
+  let count = 1 + bots.length;
+  for (const id in remotePlayers) {
+    if (Date.now() - remotePlayers[id].lastSeen > 6000) {
+      scene.remove(remotePlayers[id].mesh);
+      delete remotePlayers[id];
+    } else {
+      count++;
+    }
+  }
+  const pcEl = document.getElementById("player-count");
+  if (pcEl) pcEl.textContent = count;
+
+  // إرسال الموقع أونلاين
+  netSyncTimer += dt;
+  if (netSyncTimer >= 0.08) {
+    netSyncTimer = 0;
+    sendWS({
+      type: "state",
+      id: myId,
+      name: myName,
+      x: +player.pos.x.toFixed(2),
+      y: +player.pos.y.toFixed(2),
+      z: +player.pos.z.toFixed(2),
+      yaw: +player.yaw.toFixed(2),
+      alive: player.alive
+    });
+  }
+
+  renderer.render(scene, camera);
+}
+
+// أحداث الواجهة
+document.getElementById("btn-play").onclick = () => {
+  myName = document.getElementById("player-name").value.trim() || "لاعب";
+  roomCode = document.getElementById("room-code").value.trim() || "arena5";
+  document.getElementById("start-modal").classList.add("hidden");
+  initThree();
+  setupControls();
+  connectWS();
+  animate(performance.now());
+};
+
+document.getElementById("admin-trigger").onclick = () => {
+  if (document.exitPointerLock) document.exitPointerLock();
+  document.getElementById("admin-modal").classList.remove("hidden");
+};
+document.getElementById("btn-admin-close1").onclick = () => document.getElementById("admin-modal").classList.add("hidden");
+document.getElementById("btn-admin-close2").onclick = () => document.getElementById("admin-modal").classList.add("hidden");
+
+document.getElementById("btn-admin-login").onclick = () => {
+  if (document.getElementById("admin-pass").value === ADMIN_CODE) {
+    document.getElementById("admin-login-box").classList.add("hidden");
+    document.getElementById("admin-panel-box").classList.remove("hidden");
+  } else {
+    showToast("❌ الرمز السري غير صحيح");
+  }
+};
+
+window.addEventListener("resize", () => {
+  if (!camera || !renderer) return;
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
